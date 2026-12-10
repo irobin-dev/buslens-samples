@@ -9,7 +9,8 @@ and lets you watch it in [BusLens](https://github.com/irobin-dev/buslens).
 
 It also answers a practical question: **can MassTransit and the plain Azure SDK run their full flow on the emulator
 under Aspire?** Yes, with a few settings that are easy to miss. [docs/FINDINGS.md](docs/FINDINGS.md) has the
-measurements, the settings and the pitfalls.
+measurements, the settings and the pitfalls. To apply them to your own app, follow BusLens's
+[MassTransit step-by-step guide](https://github.com/irobin-dev/buslens/blob/main/docs/masstransit-guide.md).
 
 ## What's inside
 
