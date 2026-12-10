@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <!-- 8 = Track B (MassTransit v8, Apache 2.0, the recommended track; default).
+         9 = Track A (MassTransit v9, needs a licence). Opt in with: dotnet build -p:MassTransitMajor=9 -->
+    <MassTransitMajor Condition="'$(MassTransitMajor)' == ''">8</MassTransitMajor>
+    <MassTransitVersion Condition="'$(MassTransitMajor)' == '9'">9.3.0</MassTransitVersion>
+    <MassTransitVersion Condition="'$(MassTransitMajor)' == '8'">8.5.12</MassTransitVersion>
+    <DefineConstants>$(DefineConstants);MT$(MassTransitMajor)</DefineConstants>
+  </PropertyGroup>
+</Project>
