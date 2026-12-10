@@ -13,7 +13,7 @@ worker tells the rest of the system "this order was accepted". Every hand-off go
 | **Message** | A letter. A small piece of JSON with an envelope (id, time, headers). | `SubmitOrder`, `OrderAccepted`, `SubmitFaultyOrder` |
 | **Queue** | A to-do list with **one** reader. Each message is handled once, by one worker. Messages wait in line until someone takes them. | `submit-order`, `faulty-order` |
 | **Topic** | A notice board. You pin a message once; you don't know or care who reads it. | `order-accepted` |
-| **Subscription** | One reader's copy of the notice board. Every subscription gets its **own copy** of every message on the topic. | `notification-sub` (on `order-accepted`) |
+| **Subscription** | One reader's copy of the notice board. Every subscription gets its **own copy** of every message on the topic. | `notification-sub` and `audit-sub` (both on `order-accepted`) |
 | **Command** | "Please do this." Sent to one queue. | `SubmitOrder` → `submit-order` |
 | **Event** | "This happened." Published to a topic; zero, one or many listeners. | `OrderAccepted` → `order-accepted` |
 | **Consumer** | The code that reads a message and does the work. | `SubmitOrderConsumer`, `OrderAcceptedConsumer`, `FaultyOrderConsumer` |
@@ -39,6 +39,9 @@ worker tells the rest of the system "this order was accepted". Every hand-off go
                                    └────────────────────┘     ┌──────────────────┐
                                                               │ notification-sub │ ──▶ Worker
                                                               │  (subscription)  │
+                                                              ├──────────────────┤
+                                                              │    audit-sub     │  nobody reads it:
+                                                              │  (subscription)  │  every event stays
                                                               └──────────────────┘
    BusLens (:5180) watches every box above, live.
 ```
@@ -58,12 +61,26 @@ worker tells the rest of the system "this order was accepted". Every hand-off go
    The order is now waiting in the queue.
 3. The Worker's `SubmitOrderConsumer` picks it up (the queue count drops back to 0), "processes" it (200 ms), then
    **publishes** an `OrderAccepted` event to the topic **`order-accepted`**.
-4. Service Bus drops a copy of the event into every subscription on that topic. Here there is one:
-   **`notification-sub`**.
+4. Service Bus drops a copy of the event into every subscription on that topic. Here there are two:
+   **`notification-sub`**, which the Worker reads, and **`audit-sub`**, which nobody reads (see below).
 5. The Worker's `OrderAcceptedConsumer` reads it from the subscription. The order is done, and shows up at
    `GET /processed` on the Worker.
 
 Same request in the Aspire dashboard's **Traces**: one trace, Api → `submit-order` → Worker → `order-accepted` → Worker.
+
+### Why can't I see successful messages in BusLens?
+
+Because they no longer exist. When a consumer finishes a message it tells Service Bus "done", and Service Bus deletes
+it. BusLens shows what is in the broker **right now**: messages still waiting, dead-lettered ones and `_error` queues.
+Three ways to see the successful ones anyway:
+
+- **`audit-sub`.** Nobody reads this subscription, so the topic's copy of every `OrderAccepted` event stays there,
+  successful orders included. Open it in BusLens. (The emulator expires messages after 1 hour, so it cleans itself up.
+  It only sees events; commands such as `SubmitOrder` go to one queue and nobody else gets a copy.)
+- **Pause the Worker.** In the Aspire dashboard, stop the `worker` resource and send some orders. They wait in
+  `submit-order` where you can open them. Start the Worker again and they drain.
+- **History.** The Aspire dashboard's **Traces** and **Structured logs** keep every successful order, and the Worker's
+  `GET /processed` lists them.
 
 ### When things go wrong (on purpose)
 
@@ -102,7 +119,8 @@ Open **BusLens** (<http://localhost:5180>), the **Api Swagger** (<http://localho
 | 4 | `POST /orders/faulty?failTimes=2` | Dashboard → **Structured logs** (Worker) | Two "failing attempt" warnings, then "succeeded on attempt 3". |
 | 5 | `POST /orders/faulty?failTimes=99` | BusLens → **`faulty-order_error`** | One message. Open it: body, headers, and MassTransit's `MT-Fault-Message` / stack trace. |
 | 6 | `POST /test-helpers/publish-order-accepted?poison=true` | BusLens → **`notification-sub_error`** | The rejected event, with the "Poison OrderAccepted" error. |
-| 7 | Worker Swagger (<http://localhost:5140/swagger>) → `GET /processed` | — | Every order that made it all the way through. |
+| 7 | Any of the above | BusLens → `order-accepted` → **`audit-sub`** | A copy of every event, the successful ones too. Click one to read it. |
+| 8 | Worker Swagger (<http://localhost:5140/swagger>) → `GET /processed` | — | Every order that made it all the way through. |
 
 **Tip:** in the Aspire dashboard, stop the **worker** resource, send a few orders, and watch them pile up in
 `submit-order` in BusLens. Start the worker again and watch the pile drain.

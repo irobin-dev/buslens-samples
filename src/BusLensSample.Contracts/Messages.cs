@@ -16,4 +16,6 @@ public static class Entities
     public const string FaultyOrderQueue = "faulty-order";
     public const string OrderAcceptedTopic = "order-accepted";
     public const string NotificationSubscription = "notification-sub";
+    /// <summary>Subscription with no consumer: keeps a copy of every <see cref="OrderAccepted"/> to browse in BusLens.</summary>
+    public const string AuditSubscription = "audit-sub";
 }

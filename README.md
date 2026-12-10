@@ -72,6 +72,9 @@ Either way Aspire pulls and starts three images: the emulator, its SQL Server, a
 
 - **BusLens:** <http://localhost:5180>, also linked from the Aspire dashboard.
 - **Api:** <http://localhost:5133/swagger>. Try `POST /orders/faulty?failTimes=99` to fill an `_error` queue.
+- **Successful messages:** Service Bus deletes a message once it's handled, so BusLens can't show it. The topic
+  `order-accepted` has a second subscription, `audit-sub`, that nobody reads: open it in BusLens to see a copy of every
+  event, successful ones included.
 
 The emulator keeps running between runs, so its messages survive a restart of the app host. Stop it from Docker or
 Podman when you're done.

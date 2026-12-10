@@ -230,7 +230,7 @@
     <div class="card"><h3><span class="chip" style="background:#a998ff"></span>Subscription</h3>
       <div class="mini t"><span class="d src"></span><span class="d c1"></span><span class="d c2"></span><span class="r1"></span><span class="r2"></span></div>
       <p>One listener’s own copy of the topic. <b>Every</b> subscription gets <b>every</b> message, and it behaves like a queue.</p>
-      <p class="eg">Here: <code>notification-sub</code></p></div>
+      <p class="eg">Here: <code>notification-sub</code>, <code>audit-sub</code></p></div>
     <div class="card"><h3><span class="chip" style="background:var(--faulty)"></span>Retry</h3>
       <div class="mini r"><span class="d"></span><span class="reader">⚙️</span></div>
       <p>If the code throws, MassTransit tries again straight away. This sample: <b>3 retries = 4 attempts</b>.</p>
@@ -293,9 +293,15 @@ cd buslens-samples</code></pre></div></div>
         <td>BusLens → <code>faulty-order_error</code></td><td>One message. Open it: the body, plus the exception and stack trace in the <code>MT-Fault-*</code> headers.</td></tr>
     <tr><td><span class="tag post">POST</span><code>/test-helpers/publish-order-accepted?poison=true</code></td>
         <td>BusLens → <code>notification-sub_error</code></td><td>The rejected event with its “Poison OrderAccepted” error.</td></tr>
+    <tr><td>Any of the above</td>
+        <td>BusLens → <code>order-accepted</code> → <code>audit-sub</code></td><td>A copy of <b>every</b> event, successful ones included. Click one to read it.</td></tr>
     <tr><td><span class="tag get">GET</span><code>/processed</code> <small>(Worker, :5140)</small></td>
         <td>Worker Swagger</td><td>Every order that went all the way through.</td></tr>
   </table></div>
+  <div class="tip"><b>Why don’t successful messages show up?</b> Because Service Bus <b>deletes</b> a message as soon as it’s handled.
+    BusLens shows what’s in the broker right now: waiting, dead-lettered and <code>_error</code> messages. To see successful ones,
+    open <code>audit-sub</code> (nobody reads it, so every event stays for up to an hour), pause the Worker (below),
+    or use the dashboard’s <b>Traces</b>.</div>
   <div class="tip"><b>Best trick:</b> in the Aspire dashboard, <b>stop</b> the <code>worker</code> resource, send a few orders,
     and watch them pile up in <code>submit-order</code> in BusLens. Start the worker again and watch the pile drain.</div>
 </section>
@@ -340,6 +346,7 @@ cd buslens-samples</code></pre></div></div>
     faulty: { x: 340, y: 330, w: 184, h: 66, k: 'queue',   kind: 'QUEUE',        title: 'faulty-order', count: true },
     worker: { x: 600, y: 240, w: 150, h: 74, k: 'service', kind: 'SERVICE',      title: 'Worker', port: ':5140' },
     topic:  { x: 860, y: 140, w: 184, h: 66, k: 'topic',   kind: 'TOPIC',        title: 'order-accepted' },
+    audit:  { x: 600, y: 64,  w: 184, h: 66, k: 'sub',     kind: 'AUDIT SUBSCRIPTION', title: 'audit-sub', count: true },
     sub:    { x: 860, y: 330, w: 184, h: 66, k: 'sub',     kind: 'SUBSCRIPTION', title: 'notification-sub', count: true },
     ferr:   { x: 600, y: 470, w: 200, h: 66, k: 'error',   kind: 'ERROR QUEUE',  title: 'faulty-order_error', count: true },
     serr:   { x: 860, y: 470, w: 210, h: 66, k: 'error',   kind: 'ERROR QUEUE',  title: 'notification-sub_error', count: true },
@@ -347,7 +354,7 @@ cd buslens-samples</code></pre></div></div>
   };
   const E = [
     ['you', 'api', 'HTTP'], ['api', 'submit', 'send'], ['api', 'faulty', 'send'], ['submit', 'worker', ''],
-    ['faulty', 'worker', ''], ['worker', 'topic', 'publish'], ['topic', 'sub', 'copy'], ['sub', 'worker', ''],
+    ['faulty', 'worker', ''], ['worker', 'topic', 'publish'], ['topic', 'sub', 'copy'], ['topic', 'audit', 'copy'], ['sub', 'worker', ''],
     ['worker', 'ferr', 'gave up', 'fail'], ['worker', 'serr', 'gave up', 'fail'], ['api', 'topic', 'test helper', 'helper'],
   ];
   const counts = {};
@@ -444,6 +451,14 @@ cd buslens-samples</code></pre></div></div>
     });
   }
 
+  // Topic -> every subscription, in parallel. audit-sub keeps its copy; notification-sub gets read by the Worker.
+  async function fanout(color, ms = 900) {
+    await Promise.all([
+      travel('topic', 'sub', color, ms).then(() => setCount('sub', +1)),
+      travel('topic', 'audit', color, ms).then(() => setCount('audit', +1)),
+    ]);
+  }
+
   // ----- Scenarios ----------------------------------------------------------------------------------------------
   const S = {
     async normal(id) {
@@ -462,16 +477,15 @@ cd buslens-samples</code></pre></div></div>
       await sleep(1000); if (cancelled(id)) return;
       say('Done with the order, the Worker <b>publishes</b> an <code>OrderAccepted</code> <i>event</i> to the topic <code>order-accepted</code>. It doesn’t know or care who’s listening.');
       await travel('worker', 'topic', COLORS.evt); if (cancelled(id)) return;
-      say('The topic drops a <b>copy</b> into every subscription. There’s one here: <code>notification-sub</code>. Add another subscription and it would get its own copy too.');
-      await travel('topic', 'sub', COLORS.evt); if (cancelled(id)) return;
-      setCount('sub', +1);
+      say('The topic drops a <b>copy</b> into <b>every</b> subscription: <code>notification-sub</code> (the Worker reads it) and <code>audit-sub</code> (nobody reads it).');
+      await fanout(COLORS.evt); if (cancelled(id)) return;
       await sleep(1100); if (cancelled(id)) return;
       say('The Worker’s <code>OrderAcceptedConsumer</code> reads the event from the subscription.');
       setCount('sub', -1);
       await travel('sub', 'worker', COLORS.evt); if (cancelled(id)) return;
       flash('worker', 'flash-ok'); float('worker', '✓ order done', '#3ddc97');
-      say('<b>Done.</b> The order now shows at <code>GET /processed</code> on the Worker, and the Aspire dashboard has it as <b>one trace</b> across both services.');
-      await sleep(1600);
+      say('<b>Done.</b> Every message the Worker handled is now <b>deleted</b> from Service Bus, so BusLens can’t show it… except the copy in <code>audit-sub</code>, which nobody reads. Open it in BusLens to see successful orders.');
+      await sleep(2600);
     },
 
     async bulk(id) {
@@ -494,8 +508,8 @@ cd buslens-samples</code></pre></div></div>
           await travel('submit', 'worker', COLORS.cmd, 500); if (cancelled(id)) return;
           flash('worker', 'busy', 250);
           await travel('worker', 'topic', COLORS.evt, 450); if (cancelled(id)) return;
-          await travel('topic', 'sub', COLORS.evt, 400); if (cancelled(id)) return;
-          setCount('sub', +1); await sleep(250); if (cancelled(id)) return;
+          await fanout(COLORS.evt, 400); if (cancelled(id)) return;
+          await sleep(250); if (cancelled(id)) return;
           setCount('sub', -1);
           await travel('sub', 'worker', COLORS.evt, 450);
         })());
@@ -503,7 +517,7 @@ cd buslens-samples</code></pre></div></div>
       }
       await Promise.all(flows); if (cancelled(id)) return;
       flash('worker', 'flash-ok'); float('worker', `✓ ${n} done`, '#3ddc97');
-      say(`<b>All ${n} processed.</b> Queues are how a busy system absorbs a spike: the sender is never blocked, the reader catches up at its own pace.`);
+      say(`<b>All ${n} processed.</b> Queues absorb a spike: the sender is never blocked, the reader catches up at its own pace. <code>audit-sub</code> kept a copy of all ${n} events.`);
       await sleep(1600);
     },
 
@@ -547,9 +561,9 @@ cd buslens-samples</code></pre></div></div>
       say('A test helper (<b>POST /test-helpers/publish-order-accepted?poison=true</b>) publishes a <b>bad</b> <code>OrderAccepted</code> event: its order id is empty.');
       await travel('you', 'api', COLORS.err, 600); if (cancelled(id)) return;
       await travel('api', 'topic', COLORS.err, 1300); if (cancelled(id)) return;
-      say('The topic copies it into <code>notification-sub</code>, like any other event.');
-      await travel('topic', 'sub', COLORS.err); if (cancelled(id)) return;
-      setCount('sub', +1); await sleep(700); if (cancelled(id)) return;
+      say('The topic copies it into both subscriptions, like any other event.');
+      await fanout(COLORS.err); if (cancelled(id)) return;
+      await sleep(700); if (cancelled(id)) return;
       setCount('sub', -1);
       await travel('sub', 'worker', COLORS.err); if (cancelled(id)) return;
       say('The consumer rejects it on every attempt: 1, 2, 3, 4.');

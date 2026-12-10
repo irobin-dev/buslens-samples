@@ -43,8 +43,12 @@ else
     // Entities declared up front. Names match BusLensSample.Contracts.Entities and the MassTransit entity names.
     sb.AddServiceBusQueue("submit-order");
     sb.AddServiceBusQueue("faulty-order");
-    sb.AddServiceBusTopic("order-accepted")
-      .AddServiceBusSubscription("notification-sub");
+    var orderAccepted = sb.AddServiceBusTopic("order-accepted");
+    orderAccepted.AddServiceBusSubscription("notification-sub");
+    // Nobody reads audit-sub. The topic copies every event into it, so each OrderAccepted (including the successful
+    // ones, which vanish from notification-sub once consumed) stays browsable in BusLens until the emulator's
+    // 1-hour time-to-live expires it.
+    orderAccepted.AddServiceBusSubscription("audit-sub");
 
     // Aspire 17.0.1 has no admin connection string (aspire#14041), so build one for port 5300.
     var sbAdmin = builder.AddConnectionString("sb-admin", ReferenceExpression.Create(
