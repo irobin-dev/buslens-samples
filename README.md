@@ -1,5 +1,8 @@
 # BusLens Samples
 
+[![CI](https://github.com/irobin-dev/buslens-samples/actions/workflows/ci.yml/badge.svg)](https://github.com/irobin-dev/buslens-samples/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A runnable .NET Aspire app that sends real traffic through the
 [Azure Service Bus emulator](https://learn.microsoft.com/azure/service-bus-messaging/test-locally-with-service-bus-emulator)
 and lets you watch it in [BusLens](https://github.com/irobin-dev/buslens).
@@ -19,8 +22,25 @@ measurements, the settings and the pitfalls.
 | `BusLensSample.ServiceDefaults` | Aspire service defaults: health checks, OpenTelemetry |
 | `BusLensSample.IntegrationTests` | End-to-end scenarios against a fresh emulator, per track |
 
-BusLens runs from its public image `ghcr.io/irobin-dev/buslens`, wired in `AppHost.cs` with `AddContainer`.
-The [`BusLens.Hosting`](https://github.com/irobin-dev/buslens) package does the same in one line.
+## How BusLens is used here: the container image
+
+BusLens is not part of this code. The app host runs its public image, `ghcr.io/irobin-dev/buslens:1.0.0`, next to the
+emulator, with Docker or Podman. No package and no BusLens source are referenced. The wiring is a dozen lines at the
+end of [`src/BusLensSample.AppHost/AppHost.cs`](src/BusLensSample.AppHost/AppHost.cs):
+
+```csharp
+builder.AddContainer("buslens", "irobin-dev/buslens", "1.0.0")
+    .WithImageRegistry("ghcr.io")
+    .WithHttpEndpoint(port: 5180, targetPort: 8080, name: "http")
+    .WithEnvironment("ConnectionStrings__messaging", EmulatorConnectionString(messaging))      // emulator AMQP
+    .WithEnvironment("ConnectionStrings__management", EmulatorConnectionString(management))   // emulator port 5300
+    .WaitFor(sb)
+    .WithHttpHealthCheck("/health");
+```
+
+Copy those lines into your own AppHost and you have BusLens. Without Aspire, the same image runs with one
+`docker run` or `podman run`; every option is in BusLens's
+**[container image reference](https://github.com/irobin-dev/buslens/blob/main/docs/container-image.md)**.
 
 ## Requirements
 
@@ -30,9 +50,19 @@ The [`BusLens.Hosting`](https://github.com/irobin-dev/buslens) package does the 
 
 ## Run it
 
+With Docker:
+
 ```bash
 dotnet run --project src/BusLensSample.AppHost
 ```
+
+With Podman, tell Aspire to use it:
+
+```bash
+ASPIRE_CONTAINER_RUNTIME=podman dotnet run --project src/BusLensSample.AppHost
+```
+
+Either way Aspire pulls and starts three images: the emulator, its SQL Server, and BusLens.
 
 - **BusLens:** <http://localhost:5180>, also linked from the Aspire dashboard.
 - **Api:** <http://localhost:5133/swagger>. Try `POST /orders/faulty?failTimes=99` to fill an `_error` queue.

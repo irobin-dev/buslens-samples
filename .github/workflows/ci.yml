@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  # Weekly, so a new BusLens image or emulator release that breaks the sample shows up without a commit here.
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+jobs:
+  test:
+    name: Test (${{ matrix.track }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # MassTransitV9 needs a commercial licence, so it isn't run here.
+        track: [MassTransitV8, Sdk, RabbitMq]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', '**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore BusLens.Samples.sln
+
+      # The AppHost needs the Aspire CLI bundle; install it once rather than letting parallel project builds race on it.
+      - name: Set up the Aspire CLI bundle
+        run: dnx --yes aspire.cli@17.0.1 -- setup --install-path "$HOME/.aspire"
+
+      - name: Build
+        run: dotnet build BusLens.Samples.sln -c Release --no-restore
+
+      - name: Pull container images
+        run: |
+          docker pull mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1
+          docker pull ghcr.io/irobin-dev/buslens:1.0.0
+
+      - name: Integration tests
+        env:
+          SAMPLE_TRACK: ${{ matrix.track }}
+        run: >-
+          dotnet test --project tests/BusLensSample.IntegrationTests -c Release --no-build
+          --report-xunit-trx --results-directory "${{ github.workspace }}/TestResults"
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.track }}
+          path: TestResults/
+          if-no-files-found: ignore
+          retention-days: 14
