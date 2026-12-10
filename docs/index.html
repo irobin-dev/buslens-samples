@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BusLens Samples: how it works</title>
+<meta name="description" content="An animated walkthrough of the BusLens sample: queues, topics, subscriptions, retries and error queues on the Azure Service Bus emulator.">
+<style>
+  :root {
+    --bg: #0a0e1a; --panel: #121a2e; --panel2: #18223b; --line: #2a3756; --text: #e6ecff; --muted: #94a3c4;
+    --cmd: #4da3ff; --evt: #b18cff; --faulty: #ffb547; --err: #ff5d6c; --ok: #3ddc97; --accent: #5eead4;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(1200px 600px at 10% -10%, #1b2a55 0%, transparent 60%),
+                radial-gradient(900px 500px at 110% 10%, #2b1b55 0%, transparent 55%), var(--bg);
+    min-height: 100vh;
+  }
+  a { color: var(--accent); }
+  code, .mono { font-family: var(--mono); font-size: .92em; }
+  code { background: #0f1628; border: 1px solid var(--line); border-radius: 6px; padding: .05em .4em; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+
+  /* Hero */
+  header { padding: 64px 0 28px; text-align: center; }
+  .kicker { display: inline-block; font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent);
+            border: 1px solid #2b4f57; border-radius: 999px; padding: 4px 12px; background: #0d1f24; }
+  h1 { font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.1; margin: 18px 0 14px; letter-spacing: -.02em; }
+  h1 .grad { background: linear-gradient(90deg, var(--cmd), var(--evt) 55%, var(--accent)); -webkit-background-clip: text;
+             background-clip: text; color: transparent; }
+  .lead { max-width: 720px; margin: 0 auto; color: var(--muted); font-size: 1.12rem; }
+  .cta { margin-top: 26px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel);
+         color: var(--text); padding: 10px 16px; border-radius: 12px; font: inherit; font-weight: 600; cursor: pointer;
+         text-decoration: none; transition: transform .15s, border-color .15s, background .15s; }
+  .btn:hover { transform: translateY(-1px); border-color: #3d5080; background: var(--panel2); }
+  .btn.primary { background: linear-gradient(135deg, #2f6fe0, #7b4fe0); border-color: transparent; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+
+  section { padding: 36px 0; }
+  h2 { font-size: 1.7rem; margin: 0 0 6px; letter-spacing: -.01em; }
+  .sub { color: var(--muted); margin: 0 0 22px; }
+
+  /* Stage */
+  .stage { background: linear-gradient(180deg, var(--panel), #0f1628); border: 1px solid var(--line); border-radius: 20px;
+           padding: 16px; box-shadow: 0 30px 80px -30px #000; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .controls .btn { padding: 8px 12px; font-size: .92rem; }
+  .chip { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .spacer { flex: 1; }
+  .speed { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .9rem; }
+  .speed button { padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--muted);
+                  font: inherit; cursor: pointer; }
+  .speed button.on { color: var(--text); border-color: var(--accent); }
+  svg#flow { width: 100%; height: auto; display: block; }
+  .caption { margin-top: 10px; min-height: 64px; border-radius: 14px; padding: 14px 16px; background: #0c1324;
+             border: 1px solid var(--line); font-size: 1.05rem; display: flex; gap: 12px; align-items: flex-start; }
+  .caption .step { flex: none; font-family: var(--mono); color: var(--accent); font-size: .85rem; padding-top: 3px; min-width: 40px; }
+  .caption b { color: #fff; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--muted); font-size: .88rem; margin-top: 10px; }
+  .legend span { display: inline-flex; gap: 6px; align-items: center; }
+
+  /* SVG pieces */
+  .edge { stroke: #33456e; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+  .edge.helper { stroke-dasharray: 3 6; opacity: .55; }
+  .edge.fail { stroke: #5a2f3c; }
+  .edge.hot { stroke: var(--accent); stroke-width: 3; stroke-dasharray: 8 8; animation: dash .6s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset: -16; } }
+  .elabel { fill: #6f80a8; font: 12px var(--mono); text-anchor: middle; }
+  .node rect.box { stroke-width: 2; transition: filter .2s; }
+  .node .title { font: 600 15px var(--mono); fill: #fff; text-anchor: middle; }
+  .node .kind { font: 700 10px system-ui, sans-serif; letter-spacing: .14em; text-anchor: middle; }
+  .node .port { font: 12px var(--mono); fill: var(--muted); text-anchor: middle; }
+  .k-service rect.box { fill: #16213d; stroke: #3d5487; }
+  .k-service .kind { fill: #8fb3ff; }
+  .k-queue rect.box { fill: #0f2140; stroke: var(--cmd); }
+  .k-queue .kind { fill: var(--cmd); }
+  .k-topic rect.box { fill: #1d1538; stroke: var(--evt); }
+  .k-topic .kind { fill: var(--evt); }
+  .k-sub rect.box { fill: #1a1736; stroke: #8f7cf0; stroke-dasharray: 6 4; }
+  .k-sub .kind { fill: #a998ff; }
+  .k-error rect.box { fill: #2a1219; stroke: var(--err); }
+  .k-error .kind { fill: var(--err); }
+  .k-you rect.box { fill: #10262a; stroke: var(--accent); }
+  .k-you .kind { fill: var(--accent); }
+  .badge circle { fill: #26324f; stroke: #3d5080; }
+  .badge text { fill: #fff; font: 700 12px var(--mono); text-anchor: middle; dominant-baseline: central; }
+  .badge.has circle { fill: var(--faulty); stroke: #ffd38a; }
+  .badge.has text { fill: #1a1300; }
+  .k-error .badge.has circle { fill: var(--err); stroke: #ff9aa4; }
+  .k-error .badge.has text { fill: #fff; }
+  .badge.bump { animation: bump .35s ease-out; transform-box: fill-box; transform-origin: center; }
+  @keyframes bump { 50% { transform: scale(1.45); } }
+  .node.flash-ok rect.box { filter: drop-shadow(0 0 14px var(--ok)); stroke: var(--ok); }
+  .node.flash-fail rect.box { filter: drop-shadow(0 0 14px var(--err)); stroke: var(--err); }
+  .node.busy rect.box { filter: drop-shadow(0 0 10px #8fb3ff); }
+  .node.arrive rect.box { filter: drop-shadow(0 0 12px var(--accent)); }
+  .float { font: 700 14px var(--mono); text-anchor: middle; animation: floatUp 1.4s ease-out forwards; pointer-events: none; }
+  @keyframes floatUp { from { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; } to { opacity: 0; transform: translateY(-34px); } }
+  .waiting circle { transition: opacity .2s; }
+  .eye { animation: scan 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes scan { 0%,100% { transform: translateX(-5px); } 50% { transform: translateX(5px); } }
+
+  /* Cards */
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; position: relative; overflow: hidden; }
+  .card h3 { margin: 0 0 6px; font-size: 1.12rem; display: flex; align-items: center; gap: 8px; }
+  .card p { margin: 0; color: var(--muted); }
+  .card .eg { margin-top: 10px; font-size: .88rem; color: var(--text); }
+  .mini { height: 54px; margin: 4px 0 12px; position: relative; border-radius: 10px; background: #0c1324; border: 1px solid var(--line); overflow: hidden; }
+  .mini .d { position: absolute; width: 12px; height: 12px; border-radius: 50%; top: 21px; }
+  .mini .reader { position: absolute; right: 10px; top: 13px; width: 28px; height: 28px; border-radius: 8px; border: 2px solid #3d5487;
+                  display: grid; place-items: center; font-size: 15px; }
+  .q .d { background: var(--cmd); animation: q 3s linear infinite; left: -14px; }
+  .q .d:nth-child(2) { animation-delay: 1s; } .q .d:nth-child(3) { animation-delay: 2s; }
+  @keyframes q { 0% { left: -14px; opacity: 1; } 75% { left: calc(100% - 52px); opacity: 1; } 100% { left: calc(100% - 52px); opacity: 0; } }
+  .t .d { background: var(--evt); left: 10px; }
+  .t .src { animation: tsrc 3s ease-in-out infinite; }
+  .t .c1 { animation: tc1 3s ease-in-out infinite; } .t .c2 { animation: tc2 3s ease-in-out infinite; }
+  .t .r1, .t .r2 { position: absolute; right: 10px; width: 22px; height: 18px; border-radius: 5px; border: 2px dashed #8f7cf0; }
+  .t .r1 { top: 5px; } .t .r2 { bottom: 5px; }
+  @keyframes tsrc { 0% { left: 10px; opacity: 1; } 45% { left: 45%; opacity: 1; } 50%,100% { left: 45%; opacity: 0; } }
+  @keyframes tc1 { 0%,45% { left: 45%; top: 21px; opacity: 0; } 50% { opacity: 1; } 95% { left: calc(100% - 30px); top: 8px; opacity: 1; } 100% { opacity: 0; left: calc(100% - 30px); top: 8px; } }
+  @keyframes tc2 { 0%,45% { left: 45%; top: 21px; opacity: 0; } 50% { opacity: 1; } 95% { left: calc(100% - 30px); top: 34px; opacity: 1; } 100% { opacity: 0; left: calc(100% - 30px); top: 34px; } }
+  .r .d { background: var(--faulty); animation: r 3.2s ease-in-out infinite; }
+  @keyframes r { 0% { left: 10px; } 18% { left: calc(100% - 52px); background: var(--faulty); } 22% { left: calc(100% - 60px); background: var(--err); }
+                 30% { left: calc(100% - 52px); background: var(--faulty); } 34% { left: calc(100% - 60px); background: var(--err); }
+                 42% { left: calc(100% - 52px); background: var(--faulty); } 70%,100% { left: calc(100% - 52px); background: var(--ok); } }
+  .e .d { background: var(--err); animation: e 3s ease-in infinite; }
+  @keyframes e { 0% { left: 10px; top: 21px; } 50% { left: 50%; top: 21px; } 100% { left: calc(100% - 34px); top: 21px; } }
+  .e .bin { position: absolute; right: 8px; top: 12px; width: 30px; height: 30px; border-radius: 8px; border: 2px solid var(--err); }
+
+  /* Steps & tables */
+  .steps { counter-reset: s; display: grid; gap: 14px; }
+  .stepc { display: grid; grid-template-columns: 44px 1fr; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  .stepc::before { counter-increment: s; content: counter(s); width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+                   font-weight: 800; background: linear-gradient(135deg, #2f6fe0, #7b4fe0); }
+  .stepc h3 { margin: 2px 0 6px; font-size: 1.08rem; }
+  .stepc p { margin: 0 0 8px; color: var(--muted); }
+  pre { margin: 8px 0 0; background: #0a1020; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow-x: auto; position: relative; }
+  pre code { background: none; border: 0; padding: 0; font-size: .9rem; color: #cfe0ff; }
+  .copy { position: absolute; top: 8px; right: 8px; font: 600 12px system-ui, sans-serif; border-radius: 8px; border: 1px solid var(--line);
+          background: var(--panel2); color: var(--muted); padding: 4px 8px; cursor: pointer; }
+  .copy.done { color: var(--ok); border-color: var(--ok); }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #0f1628; font-size: .82rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  td .tag { font-size: .75rem; font-weight: 700; border-radius: 6px; padding: 1px 6px; margin-right: 6px; }
+  .tag.post { background: #10324a; color: var(--cmd); } .tag.get { background: #10352a; color: var(--ok); }
+  .table-scroll { overflow-x: auto; border-radius: 16px; }
+  .tip { margin-top: 16px; background: #0d1f24; border: 1px solid #2b4f57; border-radius: 14px; padding: 14px 16px; }
+  footer { padding: 40px 0 60px; color: var(--muted); text-align: center; font-size: .92rem; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap">
+  <span class="kicker">BusLens Samples · walkthrough</span>
+  <h1>Watch an order travel through <span class="grad">Azure Service Bus</span></h1>
+  <p class="lead">A tiny .NET Aspire app sends orders through queues and topics on the local Service Bus emulator.
+    Press play below to see exactly what happens, then run it yourself and watch the same thing live in BusLens.</p>
+  <div class="cta">
+    <a class="btn primary" href="#stage">▶ Watch it</a>
+    <a class="btn" href="#run">Run it in 3 steps</a>
+    <a class="btn" href="https://github.com/irobin-dev/buslens-samples">GitHub: samples</a>
+    <a class="btn" href="https://github.com/irobin-dev/buslens">GitHub: BusLens</a>
+  </div>
+</header>
+
+<main>
+<section id="stage" class="wrap">
+  <h2>The whole system, animated</h2>
+  <p class="sub">Pick a scenario. Each dot is one message. Numbers on the boxes are messages waiting there right now,
+    exactly what BusLens shows you.</p>
+  <div class="stage">
+    <div class="controls">
+      <button class="btn primary" data-run="normal"><span class="chip" style="background:var(--cmd)"></span>1 · Happy order</button>
+      <button class="btn" data-run="bulk"><span class="chip" style="background:var(--cmd)"></span>2 · Burst of 20</button>
+      <button class="btn" data-run="retry"><span class="chip" style="background:var(--faulty)"></span>3 · Fails, then recovers</button>
+      <button class="btn" data-run="error"><span class="chip" style="background:var(--err)"></span>4 · Always fails</button>
+      <button class="btn" data-run="poison"><span class="chip" style="background:var(--err)"></span>5 · Bad event</button>
+      <button class="btn" data-run="all">▶▶ Play all</button>
+      <span class="spacer"></span>
+      <span class="speed">Speed
+        <button data-speed="0.5">½×</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button>
+      </span>
+      <button class="btn" id="reset" title="Empty every box">Reset</button>
+    </div>
+    <svg id="flow" viewBox="0 0 1000 545" role="img" aria-label="Diagram: Api sends to queues, Worker consumes, publishes to a topic, subscription delivers back to the Worker; failures go to error queues.">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#4a5f8f"/>
+        </marker>
+        <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
+          <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <g id="edges"></g><g id="nodes"></g><g id="dots"></g><g id="floats"></g>
+    </svg>
+    <div class="caption" aria-live="polite"><span class="step" id="stepno">—</span><span id="caption">Press <b>1 · Happy order</b> to start. Or <b>Play all</b> and just watch.</span></div>
+    <div class="legend">
+      <span><i class="chip" style="background:var(--cmd)"></i> Command (“please do this”)</span>
+      <span><i class="chip" style="background:var(--evt)"></i> Event (“this happened”)</span>
+      <span><i class="chip" style="background:var(--faulty)"></i> Faulty order</span>
+      <span><i class="chip" style="background:var(--err)"></i> Failed for good</span>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="words">
+  <h2>The words, in plain English</h2>
+  <p class="sub">Five ideas are all you need to read the diagram above.</p>
+  <div class="grid">
+    <div class="card"><h3><span class="chip" style="background:var(--cmd)"></span>Queue</h3>
+      <div class="mini q"><span class="d"></span><span class="d"></span><span class="d"></span><span class="reader">⚙️</span></div>
+      <p>A to-do list with <b>one reader</b>. Messages wait in line; each one is handled <b>once</b>.</p>
+      <p class="eg">Here: <code>submit-order</code>, <code>faulty-order</code></p></div>
+    <div class="card"><h3><span class="chip" style="background:var(--evt)"></span>Topic</h3>
+      <div class="mini t"><span class="d src"></span><span class="d c1"></span><span class="d c2"></span><span class="r1"></span><span class="r2"></span></div>
+      <p>A notice board. Publish <b>once</b>; whoever subscribed gets it. The sender doesn’t know who’s listening.</p>
+      <p class="eg">Here: <code>order-accepted</code></p></div>
+    <div class="card"><h3><span class="chip" style="background:#a998ff"></span>Subscription</h3>
+      <div class="mini t"><span class="d src"></span><span class="d c1"></span><span class="d c2"></span><span class="r1"></span><span class="r2"></span></div>
+      <p>One listener’s own copy of the topic. <b>Every</b> subscription gets <b>every</b> message, and it behaves like a queue.</p>
+      <p class="eg">Here: <code>notification-sub</code></p></div>
+    <div class="card"><h3><span class="chip" style="background:var(--faulty)"></span>Retry</h3>
+      <div class="mini r"><span class="d"></span><span class="reader">⚙️</span></div>
+      <p>If the code throws, MassTransit tries again straight away. This sample: <b>3 retries = 4 attempts</b>.</p>
+      <p class="eg">Configured in <code>Worker/Program.cs</code></p></div>
+    <div class="card"><h3><span class="chip" style="background:var(--err)"></span><code>_error</code> queue</h3>
+      <div class="mini e"><span class="d"></span><span class="bin"></span></div>
+      <p>After the last attempt fails, MassTransit parks the message here, <b>with the exception in its headers</b>. Nothing is lost.</p>
+      <p class="eg">Here: <code>faulty-order_error</code>, <code>notification-sub_error</code></p></div>
+  </div>
+  <div class="tip"><b>Command vs event.</b> <code>SubmitOrder</code> is a <i>command</i>: “please do this”, sent to exactly one queue.
+    <code>OrderAccepted</code> is an <i>event</i>: “this happened”, published to a topic for anyone interested.
+    Service Bus also has a built-in <b>dead-letter queue</b> on every queue and subscription; MassTransit uses its own
+    <code>_error</code> queues instead, and BusLens shows both.</div>
+</section>
+
+<section class="wrap" id="cast">
+  <h2>Who’s who</h2>
+  <p class="sub">Everything starts with one command; Aspire runs all of it for you.</p>
+  <div class="table-scroll"><table>
+    <tr><th>Piece</th><th>What it does</th><th>Where</th></tr>
+    <tr><td><b>Api</b></td><td>Turns your HTTP call into a message and answers <code>202 Accepted</code> straight away. It never does the work itself.</td><td><a href="http://localhost:5133/swagger">localhost:5133/swagger</a></td></tr>
+    <tr><td><b>Worker</b></td><td>Reads the messages and does the work. Three consumers: one per queue or subscription.</td><td><a href="http://localhost:5140/swagger">localhost:5140/swagger</a></td></tr>
+    <tr><td><b>Service Bus emulator</b></td><td>The message broker, in a container (with its SQL Server).</td><td>ports 5672 · 5300</td></tr>
+    <tr><td><b>BusLens</b></td><td>Shows every queue, topic and subscription with the messages inside, live. Open a message to see its body and headers.</td><td><a href="http://localhost:5180">localhost:5180</a></td></tr>
+    <tr><td><b>Aspire dashboard</b></td><td>Starts everything. Logs, traces (one request across Api and Worker), health.</td><td>link printed in the terminal</td></tr>
+  </table></div>
+</section>
+
+<section class="wrap" id="run">
+  <h2>Run it in 3 steps</h2>
+  <p class="sub">You need the .NET 10 SDK and Docker Desktop <b>or</b> Podman. Nothing else.</p>
+  <div class="steps">
+    <div class="stepc"><div><h3>Get the code</h3>
+      <pre><code>git clone https://github.com/irobin-dev/buslens-samples
+cd buslens-samples</code></pre></div></div>
+    <div class="stepc"><div><h3>Start everything</h3>
+      <p>Aspire pulls three images the first time (emulator, SQL Server, BusLens), so give it a minute.</p>
+      <pre><code>dotnet run --project src/BusLensSample.AppHost</code></pre>
+      <p style="margin-top:10px">Using Podman instead of Docker?</p>
+      <pre><code>ASPIRE_CONTAINER_RUNTIME=podman dotnet run --project src/BusLensSample.AppHost</code></pre></div></div>
+    <div class="stepc"><div><h3>Open three tabs</h3>
+      <p>The terminal prints the <b>Aspire dashboard</b> link (with a login token). Wait until every resource is green, then open
+        <a href="http://localhost:5180">BusLens</a> and the <a href="http://localhost:5133/swagger">Api Swagger</a> next to it.</p></div></div>
+  </div>
+</section>
+
+<section class="wrap" id="try">
+  <h2>Try it: which endpoint, where to look</h2>
+  <p class="sub">Each row is one of the animations above, for real.</p>
+  <div class="table-scroll"><table>
+    <tr><th>Call this (Api Swagger)</th><th>Look here</th><th>You should see</th></tr>
+    <tr><td><span class="tag post">POST</span><code>/orders</code><br><small>body <code>{"customer":"alice","amount":42}</code></small></td>
+        <td>BusLens → <code>submit-order</code><br>Dashboard → <b>Traces</b></td>
+        <td>The count blips to 1 and back to 0. One trace: Api → queue → Worker → topic → Worker.</td></tr>
+    <tr><td><span class="tag post">POST</span><code>/orders/bulk?count=200</code></td>
+        <td>BusLens → <code>submit-order</code></td><td>The count climbs, then drains as the Worker catches up.</td></tr>
+    <tr><td><span class="tag post">POST</span><code>/orders/faulty?failTimes=2</code></td>
+        <td>Dashboard → <b>Structured logs</b> (worker)</td><td>Two “failing attempt” warnings, then “succeeded on attempt 3”.</td></tr>
+    <tr><td><span class="tag post">POST</span><code>/orders/faulty?failTimes=99</code></td>
+        <td>BusLens → <code>faulty-order_error</code></td><td>One message. Open it: the body, plus the exception and stack trace in the <code>MT-Fault-*</code> headers.</td></tr>
+    <tr><td><span class="tag post">POST</span><code>/test-helpers/publish-order-accepted?poison=true</code></td>
+        <td>BusLens → <code>notification-sub_error</code></td><td>The rejected event with its “Poison OrderAccepted” error.</td></tr>
+    <tr><td><span class="tag get">GET</span><code>/processed</code> <small>(Worker, :5140)</small></td>
+        <td>Worker Swagger</td><td>Every order that went all the way through.</td></tr>
+  </table></div>
+  <div class="tip"><b>Best trick:</b> in the Aspire dashboard, <b>stop</b> the <code>worker</code> resource, send a few orders,
+    and watch them pile up in <code>submit-order</code> in BusLens. Start the worker again and watch the pile drain.</div>
+</section>
+
+<section class="wrap" id="files">
+  <h2>Where it lives in the code</h2>
+  <div class="table-scroll"><table>
+    <tr><th>What</th><th>File</th></tr>
+    <tr><td>Queue, topic and subscription names</td><td><code>src/BusLensSample.Contracts/Messages.cs</code></td></tr>
+    <tr><td>Emulator entities, BusLens container, ports</td><td><code>src/BusLensSample.AppHost/AppHost.cs</code></td></tr>
+    <tr><td>The endpoints that send messages</td><td><code>src/BusLensSample.Api/Program.cs</code></td></tr>
+    <tr><td>Which consumer reads what, and the retries</td><td><code>src/BusLensSample.Worker/Program.cs</code></td></tr>
+    <tr><td>What each consumer does, and when it fails</td><td><code>src/BusLensSample.Worker/OrderHandling.cs</code></td></tr>
+  </table></div>
+  <p class="sub" style="margin-top:16px">Using MassTransit in your own app? Follow the
+    <a href="https://github.com/irobin-dev/buslens/blob/main/docs/masstransit-guide.md">step-by-step MassTransit guide</a>.
+    Prefer plain text? Read the <a href="https://github.com/irobin-dev/buslens-samples/blob/main/docs/walkthrough.md">walkthrough</a>.</p>
+</section>
+</main>
+
+<footer class="wrap">MIT licensed · <a href="https://github.com/irobin-dev/buslens-samples">buslens-samples</a> ·
+  <a href="https://github.com/irobin-dev/buslens">BusLens</a></footer>
+
+<script>
+(() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = (s) => document.querySelector(s);
+  const svgEl = (tag, attrs = {}, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let speed = 1;
+
+  // ----- Layout -------------------------------------------------------------------------------------------------
+  const N = {
+    you:    { x: 90,  y: 80,  w: 130, h: 58, k: 'you',     kind: 'YOU',          title: 'Swagger' },
+    api:    { x: 90,  y: 250, w: 140, h: 74, k: 'service', kind: 'SERVICE',      title: 'Api',  port: ':5133' },
+    submit: { x: 340, y: 140, w: 184, h: 66, k: 'queue',   kind: 'QUEUE',        title: 'submit-order', count: true },
+    faulty: { x: 340, y: 330, w: 184, h: 66, k: 'queue',   kind: 'QUEUE',        title: 'faulty-order', count: true },
+    worker: { x: 600, y: 240, w: 150, h: 74, k: 'service', kind: 'SERVICE',      title: 'Worker', port: ':5140' },
+    topic:  { x: 860, y: 140, w: 184, h: 66, k: 'topic',   kind: 'TOPIC',        title: 'order-accepted' },
+    sub:    { x: 860, y: 330, w: 184, h: 66, k: 'sub',     kind: 'SUBSCRIPTION', title: 'notification-sub', count: true },
+    ferr:   { x: 600, y: 470, w: 200, h: 66, k: 'error',   kind: 'ERROR QUEUE',  title: 'faulty-order_error', count: true },
+    serr:   { x: 860, y: 470, w: 210, h: 66, k: 'error',   kind: 'ERROR QUEUE',  title: 'notification-sub_error', count: true },
+    lens:   { x: 150, y: 470, w: 230, h: 66, k: 'you',     kind: 'BUSLENS · :5180', title: 'sees every box live' },
+  };
+  const E = [
+    ['you', 'api', 'HTTP'], ['api', 'submit', 'send'], ['api', 'faulty', 'send'], ['submit', 'worker', ''],
+    ['faulty', 'worker', ''], ['worker', 'topic', 'publish'], ['topic', 'sub', 'copy'], ['sub', 'worker', ''],
+    ['worker', 'ferr', 'gave up', 'fail'], ['worker', 'serr', 'gave up', 'fail'], ['api', 'topic', 'test helper', 'helper'],
+  ];
+  const counts = {};
+  const edgeEls = {};
+
+  const border = (n, tx, ty, pad = 6) => {
+    const dx = tx - n.x, dy = ty - n.y;
+    const s = Math.min((n.w / 2 + pad) / Math.abs(dx || 1e-9), (n.h / 2 + pad) / Math.abs(dy || 1e-9));
+    return { x: n.x + dx * s, y: n.y + dy * s };
+  };
+  const ends = (a, b) => [border(N[a], N[b].x, N[b].y), border(N[b], N[a].x, N[a].y, 10)];
+
+  const gE = $('#edges'), gN = $('#nodes'), gD = $('#dots'), gF = $('#floats');
+  for (const [a, b, label, cls] of E) {
+    const [p, q] = ends(a, b);
+    edgeEls[a + '>' + b] = svgEl('line', { x1: p.x, y1: p.y, x2: q.x, y2: q.y, class: 'edge ' + (cls || '') }, gE);
+    if (label) {
+      const f = cls === 'helper' ? 0.3 : 0.5, vertical = Math.abs(p.x - q.x) < 2;
+      const t = svgEl('text', { x: p.x + (q.x - p.x) * f + (vertical ? 10 : 0), y: p.y + (q.y - p.y) * f - (vertical ? 0 : 7),
+                                class: 'elabel', style: vertical ? 'text-anchor:start' : '' }, gE);
+      t.textContent = label;
+    }
+  }
+  for (const [id, n] of Object.entries(N)) {
+    const g = svgEl('g', { class: 'node k-' + n.k, id: 'n-' + id, transform: `translate(${n.x - n.w / 2},${n.y - n.h / 2})` }, gN);
+    svgEl('rect', { class: 'box', width: n.w, height: n.h, rx: 14 }, g);
+    const kind = svgEl('text', { class: 'kind', x: n.w / 2, y: 18 }, g); kind.textContent = n.kind;
+    const title = svgEl('text', { class: 'title', x: n.w / 2, y: n.port ? 42 : 44 }, g); title.textContent = n.title;
+    if (n.port) { const p = svgEl('text', { class: 'port', x: n.w / 2, y: 62 }, g); p.textContent = n.port; }
+    if (id === 'lens') {
+      title.setAttribute('class', 'port'); title.setAttribute('y', 46);
+      const eye = svgEl('g', { class: 'eye' }, g);
+      svgEl('circle', { cx: 22, cy: 33, r: 9, fill: 'none', stroke: '#5eead4', 'stroke-width': 2 }, eye);
+      svgEl('circle', { cx: 22, cy: 33, r: 3.5, fill: '#5eead4' }, eye);
+    }
+    if (n.count) {
+      counts[id] = 0;
+      const b = svgEl('g', { class: 'badge', transform: `translate(${n.w - 4},4)` }, g);
+      svgEl('circle', { r: 13 }, b);
+      const t = svgEl('text', {}, b); t.textContent = '0';
+      n.badge = b; n.badgeText = t;
+      n.waiting = svgEl('g', { class: 'waiting' }, g);
+      for (let i = 0; i < 10; i++)
+        svgEl('circle', { cx: 16 + i * ((n.w - 32) / 9), cy: n.h - 8, r: 3.2, fill: n.k === 'error' ? '#ff5d6c' : '#ffb547', opacity: 0 }, n.waiting);
+    }
+    n.g = g;
+  }
+
+  // ----- Helpers ------------------------------------------------------------------------------------------------
+  let runId = 0;
+  const cancelled = (id) => id !== runId;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, reduced ? 1 : ms / speed));
+  const COLORS = { cmd: '#4da3ff', evt: '#b18cff', faulty: '#ffb547', err: '#ff5d6c' };
+
+  function setCount(id, delta) {
+    const n = N[id];
+    counts[id] = Math.max(0, counts[id] + delta);
+    n.badgeText.textContent = counts[id];
+    n.badge.classList.toggle('has', counts[id] > 0);
+    n.badge.classList.remove('bump'); void n.badge.getBBox(); n.badge.classList.add('bump');
+    [...n.waiting.children].forEach((c, i) => c.setAttribute('opacity', i < counts[id] ? 1 : 0));
+  }
+  function flash(id, cls, ms = 700) {
+    const g = N[id].g; g.classList.add(cls);
+    setTimeout(() => g.classList.remove(cls), reduced ? 300 : ms / speed);
+  }
+  function float(id, text, color) {
+    const n = N[id];
+    const t = svgEl('text', { class: 'float', x: n.x, y: n.y - n.h / 2 - 10, fill: color }, gF);
+    t.textContent = text;
+    t.style.animationDuration = (reduced ? 0.3 : 1.4 / speed) + 's';
+    setTimeout(() => t.remove(), (reduced ? 300 : 1400 / speed) + 50);
+  }
+  let stepN = 0;
+  function say(html) { stepN++; $('#stepno').textContent = String(stepN).padStart(2, '0'); $('#caption').innerHTML = html; }
+
+  function travel(a, b, color, ms = 900) {
+    const [p, q] = ends(a, b);
+    const edge = edgeEls[a + '>' + b];
+    edge && edge.classList.add('hot');
+    const dot = svgEl('circle', { cx: p.x, cy: p.y, r: 9, fill: color, filter: 'url(#glow)' }, gD);
+    const dur = reduced ? 1 : ms / speed;
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      const tick = (now) => {
+        const k = Math.min(1, (now - t0) / dur);
+        const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        dot.setAttribute('cx', p.x + (q.x - p.x) * e);
+        dot.setAttribute('cy', p.y + (q.y - p.y) * e);
+        if (k < 1) requestAnimationFrame(tick);
+        else { dot.remove(); edge && edge.classList.remove('hot'); flash(b, 'arrive', 400); resolve(); }
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+
+  // ----- Scenarios ----------------------------------------------------------------------------------------------
+  const S = {
+    async normal(id) {
+      say('You call <b>POST /orders</b> in the Api’s Swagger page.');
+      await travel('you', 'api', COLORS.cmd, 700); if (cancelled(id)) return;
+      say('The Api <b>sends</b> a <code>SubmitOrder</code> <i>command</i> to the queue <code>submit-order</code>… and answers <b>202 Accepted</b> right away. It doesn’t wait for the work.');
+      float('api', '202 Accepted', '#3ddc97');
+      await travel('api', 'submit', COLORS.cmd); if (cancelled(id)) return;
+      setCount('submit', +1);
+      say('The order now <b>waits in the queue</b>. In BusLens, <code>submit-order</code> shows <b>1</b> message.');
+      await sleep(1400); if (cancelled(id)) return;
+      say('The Worker’s <code>SubmitOrderConsumer</code> takes it. The queue is empty again: each queue message is handled <b>once</b>, by <b>one</b> reader.');
+      setCount('submit', -1);
+      await travel('submit', 'worker', COLORS.cmd); if (cancelled(id)) return;
+      flash('worker', 'busy', 900); float('worker', 'processing…', '#8fb3ff');
+      await sleep(1000); if (cancelled(id)) return;
+      say('Done with the order, the Worker <b>publishes</b> an <code>OrderAccepted</code> <i>event</i> to the topic <code>order-accepted</code>. It doesn’t know or care who’s listening.');
+      await travel('worker', 'topic', COLORS.evt); if (cancelled(id)) return;
+      say('The topic drops a <b>copy</b> into every subscription. There’s one here: <code>notification-sub</code>. Add another subscription and it would get its own copy too.');
+      await travel('topic', 'sub', COLORS.evt); if (cancelled(id)) return;
+      setCount('sub', +1);
+      await sleep(1100); if (cancelled(id)) return;
+      say('The Worker’s <code>OrderAcceptedConsumer</code> reads the event from the subscription.');
+      setCount('sub', -1);
+      await travel('sub', 'worker', COLORS.evt); if (cancelled(id)) return;
+      flash('worker', 'flash-ok'); float('worker', '✓ order done', '#3ddc97');
+      say('<b>Done.</b> The order now shows at <code>GET /processed</code> on the Worker, and the Aspire dashboard has it as <b>one trace</b> across both services.');
+      await sleep(1600);
+    },
+
+    async bulk(id) {
+      const n = 20;
+      say(`You call <b>POST /orders/bulk?count=${n}</b>. The Api sends ${n} commands as fast as it can…`);
+      await travel('you', 'api', COLORS.cmd, 600); if (cancelled(id)) return;
+      const sends = [];
+      for (let i = 0; i < n; i++) {
+        sends.push(travel('api', 'submit', COLORS.cmd, 600).then(() => !cancelled(id) && setCount('submit', +1)));
+        await sleep(90); if (cancelled(id)) return;
+      }
+      await Promise.all(sends); if (cancelled(id)) return;
+      say(`…faster than one Worker can handle them. They <b>pile up</b> in <code>submit-order</code>. In BusLens the count climbs to ${counts.submit}.`);
+      await sleep(1300); if (cancelled(id)) return;
+      say('The Worker <b>drains</b> the queue one by one, publishing an event for each. Watch the count drop. Nothing is lost while it waits.');
+      const flows = [];
+      while (counts.submit > 0) {
+        setCount('submit', -1);
+        flows.push((async () => {
+          await travel('submit', 'worker', COLORS.cmd, 500); if (cancelled(id)) return;
+          flash('worker', 'busy', 250);
+          await travel('worker', 'topic', COLORS.evt, 450); if (cancelled(id)) return;
+          await travel('topic', 'sub', COLORS.evt, 400); if (cancelled(id)) return;
+          setCount('sub', +1); await sleep(250); if (cancelled(id)) return;
+          setCount('sub', -1);
+          await travel('sub', 'worker', COLORS.evt, 450);
+        })());
+        await sleep(260); if (cancelled(id)) return;
+      }
+      await Promise.all(flows); if (cancelled(id)) return;
+      flash('worker', 'flash-ok'); float('worker', `✓ ${n} done`, '#3ddc97');
+      say(`<b>All ${n} processed.</b> Queues are how a busy system absorbs a spike: the sender is never blocked, the reader catches up at its own pace.`);
+      await sleep(1600);
+    },
+
+    async faulty(id, failTimes) {
+      await travel('you', 'api', COLORS.faulty, 600); if (cancelled(id)) return;
+      await travel('api', 'faulty', COLORS.faulty); if (cancelled(id)) return;
+      setCount('faulty', +1);
+      await sleep(700); if (cancelled(id)) return;
+      setCount('faulty', -1);
+      await travel('faulty', 'worker', COLORS.faulty); if (cancelled(id)) return;
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        flash('worker', 'busy', 400); await sleep(500); if (cancelled(id)) return;
+        if (attempt <= failTimes) {
+          flash('worker', 'flash-fail'); float('worker', `✗ attempt ${attempt} of 4`, '#ff5d6c');
+          say(attempt < 4
+            ? `Attempt <b>${attempt}</b> throws an exception. MassTransit <b>retries immediately</b> (3 retries are configured, so 4 attempts in total).`
+            : 'Attempt <b>4</b> fails too. That was the last one: MassTransit gives up.');
+          await sleep(1100); if (cancelled(id)) return;
+        } else {
+          flash('worker', 'flash-ok'); float('worker', `✓ attempt ${attempt} worked`, '#3ddc97');
+          say(`Attempt <b>${attempt}</b> succeeds. <b>Recovered.</b> Nothing reaches an error queue; the Worker’s <code>GET /faulty/{id}</code> shows 3 attempts, succeeded. The Aspire dashboard’s <b>Structured logs</b> show the two warnings.`);
+          await sleep(1800); return;
+        }
+      }
+      say('MassTransit moves the message to <code>faulty-order_error</code>, with the exception and stack trace in its <code>MT-Fault-*</code> headers.');
+      await travel('worker', 'ferr', COLORS.err); if (cancelled(id)) return;
+      setCount('ferr', +1);
+      say('<b>Parked, not lost.</b> It stays in <code>faulty-order_error</code> until someone looks. Open it in BusLens to read the error, or resend it once the bug is fixed.');
+      await sleep(1800);
+    },
+    async retry(id) {
+      say('You call <b>POST /orders/faulty?failTimes=2</b>. This order is rigged to fail twice, then work.');
+      await S.faulty(id, 2);
+    },
+    async error(id) {
+      say('You call <b>POST /orders/faulty?failTimes=99</b>. This order fails <b>every</b> time.');
+      await S.faulty(id, 99);
+    },
+
+    async poison(id) {
+      say('A test helper (<b>POST /test-helpers/publish-order-accepted?poison=true</b>) publishes a <b>bad</b> <code>OrderAccepted</code> event: its order id is empty.');
+      await travel('you', 'api', COLORS.err, 600); if (cancelled(id)) return;
+      await travel('api', 'topic', COLORS.err, 1300); if (cancelled(id)) return;
+      say('The topic copies it into <code>notification-sub</code>, like any other event.');
+      await travel('topic', 'sub', COLORS.err); if (cancelled(id)) return;
+      setCount('sub', +1); await sleep(700); if (cancelled(id)) return;
+      setCount('sub', -1);
+      await travel('sub', 'worker', COLORS.err); if (cancelled(id)) return;
+      say('The consumer rejects it on every attempt: 1, 2, 3, 4.');
+      for (let a = 1; a <= 4; a++) {
+        flash('worker', 'flash-fail'); float('worker', `✗ attempt ${a} of 4`, '#ff5d6c');
+        await sleep(650); if (cancelled(id)) return;
+      }
+      say('It lands in <code>notification-sub_error</code>: the error queue belongs to the <b>listener</b> that failed, not to the topic. Other subscriptions would be unaffected.');
+      await travel('worker', 'serr', COLORS.err); if (cancelled(id)) return;
+      setCount('serr', +1);
+      await sleep(1800);
+    },
+  };
+
+  const buttons = [...document.querySelectorAll('[data-run]')];
+  async function run(name) {
+    const id = ++runId;
+    buttons.forEach((b) => (b.disabled = true));
+    stepN = 0;
+    try {
+      if (name === 'all') {
+        for (const s of ['normal', 'bulk', 'retry', 'error', 'poison']) { if (cancelled(id)) break; await S[s](id); await sleep(600); }
+        if (!cancelled(id)) say('That’s the whole system. Now <a href="#run">run it yourself</a> and watch the same thing live in BusLens.');
+      } else {
+        await S[name](id);
+      }
+    } finally {
+      if (!cancelled(id)) buttons.forEach((b) => (b.disabled = false));
+    }
+  }
+  buttons.forEach((b) => b.addEventListener('click', () => run(b.dataset.run)));
+  $('#reset').addEventListener('click', () => {
+    runId++;
+    gD.replaceChildren(); gF.replaceChildren();
+    Object.values(edgeEls).forEach((e) => e.classList.remove('hot'));
+    for (const id of Object.keys(counts)) setCount(id, -counts[id]);
+    buttons.forEach((b) => (b.disabled = false));
+    stepN = 0; $('#stepno').textContent = '—';
+    $('#caption').innerHTML = 'Reset. Pick a scenario.';
+  });
+  document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => {
+    speed = parseFloat(b.dataset.speed);
+    document.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('on', x === b));
+  }));
+
+  // Copy buttons on code blocks
+  document.querySelectorAll('pre').forEach((pre) => {
+    const btn = document.createElement('button');
+    btn.className = 'copy'; btn.type = 'button'; btn.textContent = 'Copy';
+    btn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(pre.querySelector('code').innerText); btn.textContent = 'Copied'; btn.classList.add('done'); }
+      catch { btn.textContent = 'Select & copy'; }
+      setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('done'); }, 1500);
+    });
+    pre.appendChild(btn);
+  });
+
+  // Auto-play the happy path once when the stage first scrolls into view.
+  let autoplayed = false;
+  new IntersectionObserver((entries, obs) => {
+    if (!autoplayed && entries.some((e) => e.isIntersecting)) { autoplayed = true; obs.disconnect(); setTimeout(() => run('normal'), 500); }
+  }, { threshold: 0.5 }).observe($('#flow'));
+})();
+</script>
+</body>
+</html>

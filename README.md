@@ -1,6 +1,7 @@
 # BusLens Samples
 
 [![CI](https://github.com/irobin-dev/buslens-samples/actions/workflows/ci.yml/badge.svg)](https://github.com/irobin-dev/buslens-samples/actions/workflows/ci.yml)
+[![Walkthrough](https://img.shields.io/badge/walkthrough-animated-5eead4)](https://irobin-dev.github.io/buslens-samples/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A runnable .NET Aspire app that sends real traffic through the
@@ -11,6 +12,10 @@ It also answers a practical question: **can MassTransit and the plain Azure SDK 
 under Aspire?** Yes, with a few settings that are easy to miss. [docs/FINDINGS.md](docs/FINDINGS.md) has the
 measurements, the settings and the pitfalls. To apply them to your own app, follow BusLens's
 [MassTransit step-by-step guide](https://github.com/irobin-dev/buslens/blob/main/docs/masstransit-guide.md).
+
+> **New here? Start with the walkthrough.** [Animated version](https://irobin-dev.github.io/buslens-samples/) ·
+> [plain text](docs/walkthrough.md). What a queue, topic and subscription are, what happens to one order, which
+> endpoint to call and where to look.
 
 ## What's inside
 
